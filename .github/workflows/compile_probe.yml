@@ -1,0 +1,53 @@
+name: compile_probe
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  probe:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Setup kernel tree at toolchain
+        run: |
+          sudo apt-get -qq update >/dev/null
+          sudo apt-get -qq install -y bc flex bison libssl-dev >/dev/null
+
+          git clone -q --depth 1 --branch v1.0-stable-ksu-next https://github.com/ifoodplayer/android_kernel_samsung_sdm450 k
+          git clone -q --depth 1 -b android-9.0.0_r1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9 gcc
+
+          export ARCH=arm64
+          export CROSS_COMPILE=$(pwd)/gcc/bin/aarch64-linux-android-
+          cd k
+          make O=out m11q_open_defconfig >/dev/null
+          echo "== AP_MODE at WIFI_MONITOR sa defconfig =="
+          grep -E "CONFIG_AP_MODE|CONFIG_WIFI_MONITOR" out/.config || echo "wala sa defconfig (depende ito sa driver Makefile mismo, hindi kernel defconfig)"
+          echo "== prepare modules (kinakailangan para may Module.symvers / headers) =="
+          make O=out modules_prepare 2>&1 | tail -20
+          echo "KERNEL_READY=$?"
+
+      - name: Idagdag ang driver at i-configure
+        run: |
+          git clone -q https://github.com/kelebek333/rtl8188fu k/drivers/net/wireless/rtl8188fu
+          cd k/drivers/net/wireless/rtl8188fu
+          sed -i 's/CONFIG_WIFI_MONITOR = n/CONFIG_WIFI_MONITOR = y/' Makefile
+          sed -i 's/CONFIG_PLATFORM_I386_PC = y/CONFIG_PLATFORM_I386_PC = n/' Makefile
+          grep -nE "CONFIG_RTL8188F|CONFIG_WIFI_MONITOR|CONFIG_AP_MODE|CONFIG_PLATFORM_I386_PC" Makefile
+
+      - name: Subukang i-compile bilang out-of-tree module
+        run: |
+          export ARCH=arm64
+          export CROSS_COMPILE=$(pwd)/gcc/bin/aarch64-linux-android-
+          KDIR=$(pwd)/k
+          cd k/drivers/net/wireless/rtl8188fu
+          make -C "$KDIR" O="$KDIR/out" M=$(pwd) ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" modules 2>&1 | tee /tmp/build.log | tail -80
+          echo "=== BUOD ==="
+          echo "Errors: $(grep -ci 'error:' /tmp/build.log || true)"
+          echo "Warnings: $(grep -ci 'warning:' /tmp/build.log || true)"
+          grep -i "error:" /tmp/build.log | sort | uniq -c | sort -rn | head -30
+          true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-log
+          path: /tmp/build.log
