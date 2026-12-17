@@ -1,0 +1,28 @@
+name: recon
+on: workflow_dispatch
+jobs:
+  recon:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Kernel repo
+        run: |
+          git clone --filter=blob:none https://github.com/ifoodplayer/android_kernel_samsung_sdm450 k
+          cd k
+          echo "== DEFAULT BRANCH =="; git branch --show-current
+          echo "== BRANCHES =="; git branch -r | head -30
+          echo "== TAGS =="; git tag | tail -20
+          git checkout -q v1.0-stable-ksu-next 2>&1 || echo "TAG NOT FOUND, using default branch"
+          echo "== VERSION =="; head -5 Makefile
+          echo "== ROOT =="; ls
+          echo "== DEFCONFIGS =="; ls arch/arm64/configs | grep -iE "a11|a02|m11|sdm450|msm8953|vendor" 
+          echo "== README =="; head -80 README.md 2>/dev/null
+          echo "== REPO WORKFLOWS =="; ls .github/workflows 2>/dev/null && head -80 .github/workflows/*.yml
+          echo "== wireless Kconfig/Makefile =="; grep -nE "rtl|realtek|cfg80211" drivers/net/wireless/Makefile drivers/net/wireless/Kconfig | head -20
+          echo "== WEXT / cfg80211 =="; grep -rn "config CFG80211_WEXT" net/wireless/Kconfig
+      - name: Driver repo
+        run: |
+          git clone https://github.com/kelebek333/rtl8188fu d
+          cd d
+          echo "== DRIVER BRANCHES =="; git branch -r
+          echo "== ARM BRANCH README =="; git show origin/arm:README.md 2>/dev/null | head -60
+          echo "== monitor support grep =="; grep -rniE "NL80211_IFTYPE_MONITOR|rtw_monitor|RTW_WIFI_MONITOR" --include=*.c --include=*.h . | head -15
