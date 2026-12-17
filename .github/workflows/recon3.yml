@@ -1,0 +1,80 @@
+name: recon3
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  recon:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kernel source and KernelSU location
+        run: |
+          git clone -q --depth 1 --branch v1.0-stable-ksu-next https://github.com/ifoodplayer/android_kernel_samsung_sdm450 k
+          cd k
+          echo "== COMMIT =="; git log -1 --format='%H %s %ad'
+          echo "== KSU files =="; find . -maxdepth 3 \( -iname '*kernelsu*' -o -iname '*ksu*' \) | head -20
+          echo "== KSU hooks in source =="; grep -rIl "ksu_handle" --include=*.c --include=*.h . | head
+          echo "== KSU in defconfig =="; grep -nE "KSU|KERNELSU" arch/arm64/configs/m11q_open_defconfig
+          echo "== KSU in Makefiles =="; grep -rnE "kernelsu|KernelSU" Makefile drivers/Makefile drivers/Kconfig fs/Makefile 2>/dev/null | head
+          echo "== gitmodules =="; cat .gitmodules 2>/dev/null
+          echo "== module settings in defconfig =="; grep -nE "MODULE_SIG|MODVERSIONS|^CONFIG_MODULES" arch/arm64/configs/m11q_open_defconfig
+          echo "== tools/dtc =="; ls tools/dtc 2>/dev/null | head -3
+          true
+
+      - name: Toolchain test
+        run: |
+          mkdir -p tc && cd tc
+          for src in \
+            "-b android-9.0.0_r1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9" \
+            "-b android-10.0.0_r1 https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9" \
+            "-b lineage-19.1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9"; do
+            echo ">>> try: $src"
+            rm -rf gcc
+            git clone -q --depth 1 $src gcc && break
+          done
+          ls gcc/bin 2>/dev/null | head -5
+          gcc/bin/aarch64-linux-android-gcc --version 2>&1 | head -1
+          echo 'int main(){return 0;}' > t.c
+          gcc/bin/aarch64-linux-android-gcc -mno-android -c t.c -o t.o 2>&1 && echo "flag -mno-android OK"
+          true
+
+      - name: Config compare (repo defconfig vs running kernel)
+        run: |
+          if [ ! -f a11_kernel.config ]; then echo "a11_kernel.config WALA sa repo root"; exit 0; fi
+          sudo apt-get -qq update >/dev/null
+          sudo apt-get -qq install -y bc flex bison libssl-dev >/dev/null
+          make -C k ARCH=arm64 O=out m11q_open_defconfig 2>&1 | tail -3
+          python3 - <<'EOF'
+          import re
+          def load(p):
+              d = {}
+              for l in open(p, errors='ignore'):
+                  l = l.strip()
+                  m = re.match(r'^(CONFIG_\w+)=(.*)$', l)
+                  if m:
+                      d[m.group(1)] = m.group(2); continue
+                  m = re.match(r'^# (CONFIG_\w+) is not set$', l)
+                  if m:
+                      d[m.group(1)] = 'n'
+              return d
+          a = load('k/out/.config'); b = load('a11_kernel.config')
+          diff = [(k, a.get(k, '<absent>'), b.get(k, '<absent>')) for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
+          print("total differing:", len(diff))
+          for k, x, y in diff[:150]:
+              print(f"{k}: repo={x} running={y}")
+          EOF
+          true
+
+      - name: Driver repo
+        run: |
+          git clone -q https://github.com/kelebek333/rtl8188fu d
+          cd d
+          echo "== BRANCHES =="; git branch -r
+          echo "== FILES =="; ls; ls firmware
+          echo "== Makefile CONFIG flags =="; grep -nE "^CONFIG_" Makefile | head -60
+          echo "== monitor grep =="; grep -rniE "IFTYPE_MONITOR|radiotap|monitor" --include=*.c --include=*.h --include=Makefile . | cut -c1-160 | head -40
+          echo "== arm branch README =="; git show origin/arm:README.md 2>&1 | head -50
+          echo "== arm vs default =="; git diff --stat origin/HEAD origin/arm 2>&1 | tail -15
+          true
