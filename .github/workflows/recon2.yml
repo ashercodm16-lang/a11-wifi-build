@@ -1,0 +1,46 @@
+name: recon2
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  recon:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kernel at tag v1.0-stable-ksu-next
+        run: |
+          git clone -q --depth 1 --branch v1.0-stable-ksu-next https://github.com/ifoodplayer/android_kernel_samsung_sdm450 k
+          cd k
+          echo "== VERSION =="; head -4 Makefile
+          echo "== README =="; head -60 README
+          echo "== build_kernel.sh =="; head -150 build_kernel.sh
+          echo "== toolchain/ =="; ls -la toolchain | head -30; du -sh toolchain
+          echo "== compiler hints =="; grep -nE "CROSS_COMPILE|CC=|clang|gcc" build_kernel.sh | head
+          echo "== wireless dir =="; ls drivers/net/wireless
+          echo "== wireless Makefile tail =="; tail -15 drivers/net/wireless/Makefile
+          echo "== wireless Kconfig tail =="; tail -15 drivers/net/wireless/Kconfig
+          echo "== defconfig wifi lines =="; grep -nE "CFG80211|MAC80211|WLAN|CNSS|PRONTO|WCNSS|MODULE_SIG|EXTRA_FIRMWARE|LOCALVERSION" arch/arm64/configs/m11q_open_defconfig
+          echo "== KernelSU =="; ls drivers/kernelsu 2>/dev/null | head -5; grep -n "kernelsu" drivers/Makefile
+
+      - name: Compare with your running config (optional)
+        run: |
+          if [ -f a11_kernel.config ]; then
+            cd k
+            sudo apt-get -qq install -y bc flex bison libssl-dev >/dev/null 2>&1
+            make ARCH=arm64 m11q_open_defconfig O=out >/dev/null 2>&1
+            scripts/diffconfig out/.config ../a11_kernel.config | head -80
+          else
+            echo "a11_kernel.config wala sa root ng repo (i-upload mo para mai-compare)"
+          fi
+
+      - name: Driver repo
+        run: |
+          git clone -q https://github.com/kelebek333/rtl8188fu d
+          cd d
+          echo "== BRANCHES =="; git branch -r
+          echo "== FILES =="; ls; ls firmware
+          echo "== monitor grep =="; grep -rniE "IFTYPE_MONITOR|radiotap|monitor" --include=*.c --include=*.h --include=Makefile . | cut -c1-160 | head -40
+          echo "== arm branch README =="; git show origin/arm:README.md 2>&1 | head -50
+          echo "== arm vs default (files changed) =="; git diff --stat origin/HEAD origin/arm 2>&1 | tail -15
