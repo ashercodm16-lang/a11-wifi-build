@@ -1,0 +1,32 @@
+name: recon4
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  recon:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Driver deep dive sa CONFIG_WIFI_MONITOR
+        run: |
+          git clone -q https://github.com/kelebek333/rtl8188fu d
+          cd d
+          echo "== Saan ginagamit ang WIFI_MONITOR flag =="
+          grep -rn "WIFI_MONITOR" --include=*.c --include=*.h --include=Makefile .
+          echo
+          echo "== Monitor iftype sa cfg80211 ioctl file =="
+          grep -n "iftype\|IFTYPE" os_dep/linux/ioctl_cfg80211.c | head -40
+          echo
+          echo "== change_virtual_intf supported types =="
+          grep -n "change_virtual_intf\|add_virtual_intf" os_dep/linux/ioctl_cfg80211.c
+          echo
+          echo "== RCR / promiscuous (kailangan para makakuha ng lahat ng frame) =="
+          grep -rn "RCR_AAP\|promisc\|monitor_interface" hal core | head -20
+          echo
+          echo "== xmit raw frame support (kailangan para sa injection) =="
+          grep -rn "rtw_mgnt_xmit\|xmit_frame\|raw80211\|hdr_80211" core/rtw_xmit.c | head -20
+          echo
+          echo "== commit history na banggit ng monitor =="
+          git log --oneline --all | head -5
+          git log --oneline --all --grep="monitor" -i | head -20
+          true
