@@ -1,0 +1,34 @@
+name: recon5
+on: workflow_dispatch
+defaults:
+  run:
+    shell: bash {0}
+jobs:
+  recon:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Code context sa monitor paths
+        run: |
+          git clone -q https://github.com/kelebek333/rtl8188fu d
+          cd d
+          echo "== change_virtual_intf: case MONITOR buong laman =="
+          sed -n '2005,2090p' os_dep/linux/ioctl_cfg80211.c
+          echo
+          echo "== add_virtual_intf: tinatanggap ba ang monitor sa paggawa ng interface =="
+          sed -n '4070,4140p' os_dep/linux/ioctl_cfg80211.c
+          echo
+          echo "== xmit_linux.c konteksto sa paligid ng WIFI_MONITOR_STATE =="
+          sed -n '500,560p' os_dep/linux/xmit_linux.c
+          echo
+          echo "== rtw_recv.c konteksto: ano ginagawa sa monitor RX =="
+          sed -n '4490,4560p' core/rtw_recv.c
+          echo
+          echo "== radiotap header construction (kailangan para makilala ng airodump ang packets) =="
+          grep -rn "radiotap\|rtap_hdr\|ieee80211_radiotap" --include=*.c --include=*.h .
+          echo
+          echo "== monitor-specific netdev ops (set_type / ndo) =="
+          grep -n "rtw_mon_" --include=*.c --include=*.h -r . | head -30
+          echo
+          echo "== ioctl_cfg80211.c sa linya 6583 at 6600 (CONFIG_WIFI_MONITOR block) =="
+          sed -n '6560,6620p' os_dep/linux/ioctl_cfg80211.c
+          true
